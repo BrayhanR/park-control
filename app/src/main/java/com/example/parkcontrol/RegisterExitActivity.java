@@ -53,6 +53,11 @@ public class RegisterExitActivity extends AppCompatActivity {
 
     private ParqueoSalidaDatos parqueoActual;
 
+    // CAMBIO 1: valores de salida calculados UNA sola vez (al cargar el resumen)
+    // y reutilizados al confirmar, para que lo mostrado sea lo que se guarda.
+    private long salidaMillis = 0L;
+    private long totalPagarFijo = 0L;
+
     static class ParqueoSalidaDatos {
         int recordId = -1;
         int slotId = -1;
@@ -107,13 +112,18 @@ public class RegisterExitActivity extends AppCompatActivity {
                 return;
             }
 
-            long ahoraMillis = System.currentTimeMillis();
-            long elapsedMillis = Math.max(0L, ahoraMillis - parqueoActual.entryMillis);
-            long minutos = Math.max(1L, (elapsedMillis + 59_999L) / 60_000L);
-            long totalPagar = minutos * TARIFA_POR_MINUTO;
+            // CAMBIO 2: ya no se recalcula (antes aquí se llamaba de nuevo a
+            // System.currentTimeMillis() y se recalculaban minutos y total).
+            // Se usan los valores fijados en cargarResumenSalida().
+            if (salidaMillis <= 0L || totalPagarFijo <= 0L) {
+                Toast.makeText(this, "No se pudo calcular el valor a pagar", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            long totalPagar = totalPagarFijo;
 
             String exitTimestampSql = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
-                    .format(new Date(ahoraMillis));
+                    .format(new Date(salidaMillis));
 
             boolean guardado = confirmarSalidaEnBd(parqueoActual, exitTimestampSql, totalPagar);
             if (!guardado) {
@@ -222,16 +232,19 @@ public class RegisterExitActivity extends AppCompatActivity {
         colorTv.setText(parqueoActual.color.isEmpty() ? "Sin color" : parqueoActual.color);
         cargarFotoVehiculo(parqueoActual.photoUri);
 
-        long ahoraMillis = System.currentTimeMillis();
-        long elapsedMillis = Math.max(0L, ahoraMillis - parqueoActual.entryMillis);
+        // CAMBIO 3: la hora de salida y el total se calculan aquí UNA sola vez y se
+        // guardan en los campos de la clase (salidaMillis, totalPagarFijo).
+        // Antes eran variables locales (ahoraMillis, totalPagar) que se perdían.
+        salidaMillis = System.currentTimeMillis();
+        long elapsedMillis = Math.max(0L, salidaMillis - parqueoActual.entryMillis);
         long minutos = Math.max(1L, (elapsedMillis + 59_999L) / 60_000L);
-        long totalPagar = minutos * TARIFA_POR_MINUTO;
+        totalPagarFijo = minutos * TARIFA_POR_MINUTO;
 
         valEntryTimeTv.setText(parqueoActual.horaIngresoTexto);
         valExitTimeTv.setText(new SimpleDateFormat("dd/MM/yyyy - hh:mm a", Locale.getDefault())
-                .format(new Date(ahoraMillis)));
+                .format(new Date(salidaMillis)));
         valTotalTimeTv.setText(ParkedVehicleActivity.formatearDuracion(elapsedMillis));
-        valPaymentTv.setText(formatearPesos(totalPagar));
+        valPaymentTv.setText(formatearPesos(totalPagarFijo));
     }
 
     private void cargarFotoVehiculo(String photoUriString) {
